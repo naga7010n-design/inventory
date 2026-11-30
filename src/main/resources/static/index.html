@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>INVENTORY DASHBOARD</h1>
+    </header>
+
+    <!-- Top Metrics Counter Boxes -->
+    <div class="metrics-row">
+        <div class="counter-box">
+            <div class="counter-label">TOTAL PRODUCTS</div>
+            <div id="box-total" class="counter-number">0</div>
+        </div>
+        <div class="counter-box">
+            <div class="counter-label">LOW QUANTITY PRODUCTS</div>
+            <div id="box-low" class="counter-number">0</div>
+        </div>
+        <div class="counter-box out-of-stock-box">
+            <div class="counter-label">OUT OF STOCK PRODUCTS</div>
+            <div id="box-out" class="counter-number">0</div>
+        </div>
+    </div>
+
+    <div id="alert-banner" class="alert-zone"></div>
+
+    <div class="main-layout">
+
+        <div class="panel">
+            <h2>Product Registry</h2>
+            <input type="text" id="filterInput" class="form-input" placeholder="Search by name..." onkeyup="refreshInventory()">
+            <table>
+                <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Category</th>
+                    <th>Price (INR)</th>
+                    <th>Quantity</th>
+                    <th>Actions</th>
+                </tr>
+                </thead>
+                <tbody id="inventory-table-body">
+                <tr><td colspan="6" class="text-center">Loading registry records...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="panel">
+            <h2>Add New Product</h2>
+            <form id="newProductForm" onsubmit="createNewProduct(event)">
+                <div class="field">
+                    <label>Product Name</label>
+                    <input type="text" id="formName" required>
+                </div>
+                <div class="field">
+                    <label>Category</label>
+                    <select id="formCategory">
+                        <option value="Electronics">Electronics</option>
+                        <option value="Stationery">Stationery</option>
+                        <option value="Pantry">Pantry</option>
+                        <option value="Apparel">Apparel</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label>Price</label>
+                    <input type="number" id="formPrice" step="0.01" required>
+                </div>
+                <div class="field">
+                    <label>Quantity</label>
+                    <input type="number" id="formQuantity" required>
+                </div>
+                <button type="submit" class="btn">Save Product</button>
+            </form>
+        </div>
+
+    </div>
+</div>
+
+<script>
+    // Core function to pull latest state updates safely
+    async function refreshInventory() {
+        try {
+            // 1. Always pull baseline totals globally so metrics don't break during search queries
+            const globalRes = await fetch('/products');
+            const allItems = await globalRes.json();
+            updateCounters(allItems);
+            updateAlertZone(allItems);
+
+            // 2. Fetch specific layout data target depending on filters
+            const searchVal = document.getElementById('filterInput').value.trim();
+            const path = searchVal ? `/products/search?name=${encodeURIComponent(searchVal)}` : '/products';
+
+            const tableRes = await fetch(path);
+            const displayItems = await tableRes.json();
+            updateTable(displayItems);
+        } catch (err) {
+            console.error("Failed to fetch current inventory.", err);
+        }
+    }
+
+    function updateCounters(items) {
+        const total = items.length;
+        const low = items.filter(i => i.quantity > 0 && i.quantity < 5).length;
+        const outOfStock = items.filter(i => i.quantity === 0).length;
+
+        document.getElementById('box-total').innerText = total;
+        document.getElementById('box-low').innerText = low;
+        document.getElementById('box-out').innerText = outOfStock;
+    }
+
+    function updateTable(items) {
+        const body = document.getElementById('inventory-table-body');
+        if (items.length === 0) {
+            body.innerHTML = `<tr><td colspan="6" class="text-center">No products found.</td></tr>`;
+            return;
+        }
+
+        body.innerHTML = items.map(item => `
+            <tr class="${item.quantity === 0 ? 'depleted-row' : ''}">
+                <td>${item.id}</td>
+                <td><strong>${item.name}</strong></td>
+                <td>${item.category}</td>
+                <td>${item.price.toFixed(2)}</td>
+                <td>${item.quantity}</td>
+                <td>
+                    <button class="action-btn" onclick="modifyStock(${item.id}, 'restock')">Restock</button>
+                    <button class="action-btn" onclick="modifyStock(${item.id}, 'sell')">Sell</button>
+                    <button class="action-btn delete-btn" onclick="removeProduct(${item.id})">Delete</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function updateAlertZone(items) {
+        const banner = document.getElementById('alert-banner');
+        const depleted = items.filter(i => i.quantity === 0);
+
+        if (depleted.length === 0) {
+            banner.style.display = 'none';
+            return;
+        }
+
+        banner.style.display = 'block';
+        banner.innerHTML = depleted.map(item => `
+            <div class="alert-item">
+                <span>CRITICAL: Product "${item.name}" (ID: ${item.id}) is out of stock.</span>
+                <button class="action-btn" onclick="modifyStock(${item.id}, 'restock')">Quick Restock</button>
+            </div>
+        `).join('');
+    }
+
+    async function createNewProduct(e) {
+        e.preventDefault();
+        const data = {
+            name: document.getElementById('formName').value,
+            category: document.getElementById('formCategory').value,
+            price: parseFloat(document.getElementById('formPrice').value),
+            quantity: parseInt(document.getElementById('formQuantity').value)
+        };
+
+        const response = await fetch('/products', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data)
+        });
+
+        if (response.ok) {
+            document.getElementById('newProductForm').reset();
+            refreshInventory();
+        }
+    }
+
+    async function modifyStock(id, operation) {
+        const amount = prompt(`Enter quantity to ${operation}:`);
+        if (!amount || isNaN(amount) || amount <= 0) return;
+        const response = await fetch(`/products/${id}/${operation}?quantity=${amount}`, { method: 'PUT' });
+        if (response.ok) {
+            refreshInventory();
+        } else if (operation === 'sell') {
+            alert("Transaction rejected: Insufficient warehouse stock.");
+        }
+    }
+
+    async function removeProduct(id) {
+        if (!confirm("Permanently delete this product profile?")) return;
+        const response = await fetch(`/products/${id}`, { method: 'DELETE' });
+        if (response.ok) refreshInventory();
+    }
+
+    refreshInventory();
+    setInterval(refreshInventory, 5000);
+</script>
+</body>
+</html>
