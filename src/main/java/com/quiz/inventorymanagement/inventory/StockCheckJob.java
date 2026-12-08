@@ -30,10 +30,11 @@ public class StockCheckJob implements Job {
     private void  sendOutOfStockEmail(Product product) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
-            message.setTo("admin-email@example.com");
+            message.setTo("ad                                  min-email@example.com");
             message.setSubject("CRITICAL ALERT: Out of Stock - " + product.getName());
             message.setText("Inventory system warning:" + "Product Name: " + product.getName() + "\n" + "Product ID: " + product.getId()  + "This product quantity is zero. Please restock immediately.");
             mailSender.send(message);
+
             System.out.printf("Notification sent for product :", product.getName());}
         catch (Exception e) {System.err.printf("Failed to send email alert for ", product.getName(), e.getMessage());
          }
